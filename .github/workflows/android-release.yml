@@ -1,0 +1,43 @@
+name: Publish Android APKs
+on:
+  push:
+    paths:
+      - 'staged/**'
+      - '.github/workflows/android-release.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish staged APKs in version order
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dir in staged/android-v*-b*; do
+            tag=${dir##*/}
+            apk="$dir/Faaaaaaaaall-Android.apk"
+            test -f "$apk"
+            checksum="sha256:$(sha256sum "$apk" | cut -d' ' -f1)"
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              gh release create "$tag" --draft --title "Android ${tag#android-v}" --notes "Signed Faaaaaaaaall Android prototype."
+            fi
+            if [[ $(gh release view "$tag" --json isDraft --jq .isDraft) == true ]]; then
+              if [[ -z $(gh release view "$tag" --json assets --jq '.assets[] | select(.name=="Faaaaaaaaall-Android.apk") | .name') ]]; then
+                gh release upload "$tag" "$apk"
+              fi
+            fi
+            api=$(gh release view "$tag" --json apiUrl --jq .apiUrl)
+            remote=$(gh api "$api" --jq '.assets[] | select(.name=="Faaaaaaaaall-Android.apk" and .state=="uploaded") | .digest')
+            test "$remote" = "$checksum"
+            if [[ $(gh release view "$tag" --json isDraft --jq .isDraft) == true ]]; then
+              gh release edit "$tag" --draft=false --latest
+            fi
+          done
